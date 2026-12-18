@@ -1,0 +1,49 @@
+name: GoggleViewR
+options:
+  bundleIdPrefix: mod.goggleviewr
+  deploymentTarget:
+    iOS: "15.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    CODE_SIGNING_ALLOWED: "NO"
+    CODE_SIGNING_REQUIRED: "NO"
+    CODE_SIGN_IDENTITY: ""
+targets:
+  GoggleViewR:
+    type: application
+    platform: iOS
+    sources: [GoggleViewR]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: mod.goggleviewr.ios
+        MARKETING_VERSION: "0.1.12"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: "NO"
+    info:
+      path: GoggleViewR/Info.plist
+      properties:
+        CFBundleDisplayName: GoggleViewR
+        UILaunchScreen: {}
+        UIRequiresFullScreen: true
+        UIFileSharingEnabled: true
+        # --- This is the iOS equivalent of the APK's USB_ACCESSORY_ATTACHED
+        # --- intent filter + accessory_filter.xml (manufacturer "DJI",
+        # --- protocol com.dji.logiclink). Same strings FreeFCC declares.
+        UISupportedExternalAccessoryProtocols:
+          - com.dji.logiclink
+          - com.dji.protocol
+          - com.dji.common
+          - com.dji.fly
+          - com.dji.video
+        UIBackgroundModes:
+          - external-accessory
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
