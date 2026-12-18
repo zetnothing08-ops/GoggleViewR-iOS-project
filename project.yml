@@ -13,7 +13,11 @@ targets:
   GoggleViewR:
     type: application
     platform: iOS
-    sources: [GoggleViewR]
+    sources:
+      - path: GoggleViewR
+        excludes: ["Web/**"]
+      - path: GoggleViewR/Web
+        type: folder
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: mod.goggleviewr.ios
@@ -21,10 +25,13 @@ targets:
         CURRENT_PROJECT_VERSION: "1"
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: "NO"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     info:
       path: GoggleViewR/Info.plist
       properties:
         CFBundleDisplayName: GoggleViewR
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         UILaunchScreen: {}
         UIRequiresFullScreen: true
         UIFileSharingEnabled: true
