@@ -18,7 +18,18 @@ final class H264Pipeline {
     private var format: CMVideoFormatDescription?
     private var sawKey = false
 
+    /// Slice NALs of the access unit (picture) being assembled. VideoToolbox must get ALL slices of a
+    /// picture in ONE sample: feeding every slice as its own sample decodes each slice as a separate,
+    /// mostly empty picture (a few rows of image, the rest flat green).
+    private var pending = [[UInt8]]()
+    private var pendingKey = false
+
     private(set) var nalCounts = [Int: Int]()
+    /// Pictures handed to the display layer / dropped before the first IDR / layer failures (diagnostics).
+    private(set) var pictures = 0
+    private(set) var droppedBeforeKey = 0
+    private(set) var layerFailures = 0
+    private(set) var multiSlicePictures = 0
 
     func feed(_ data: Data) {
         queue.async { [self] in
@@ -30,9 +41,18 @@ final class H264Pipeline {
         }
     }
 
+    /// One-line diagnostics for the log (pictures decoded, multi-slice pictures, NAL type histogram).
+    var summary: String {
+        queue.sync { () -> String in
+            let nals = nalCounts.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" }.joined(separator: ",")
+            return "h264 pictures=\(pictures) multiSlice=\(multiSlicePictures) droppedBeforeIDR=\(droppedBeforeKey) layerFailures=\(layerFailures) nal=[\(nals)]"
+        }
+    }
+
     func reset() {
         queue.async { [self] in
-            carry.removeAll(); sps = nil; pps = nil; format = nil; sawKey = false
+            carry.removeAll(); pending.removeAll(); pendingKey = false
+            sps = nil; pps = nil; format = nil; sawKey = false
             DispatchQueue.main.async { self.layer?.flushAndRemoveImage() }
         }
     }
@@ -65,24 +85,44 @@ final class H264Pipeline {
     // MARK: NAL handling (same state machine as VideoDecoder.loop)
 
     private func handle(_ nal: [UInt8]) {
-        guard let first = nal.first else { return }
+        guard let first = nal.first, first & 0x80 == 0 else { return }   // forbidden_zero_bit must be 0
         let type = Int(first & 0x1F)
         nalCounts[type, default: 0] += 1
         onNal?(type, nal)
         switch type {
         case 7:
+            flushPicture()
             if sps != nal { sps = nal; format = nil }
         case 8:
+            flushPicture()
             if pps != nal { pps = nal; format = nil }
+        case 6, 9:                      // SEI / access unit delimiter start a new picture
+            flushPicture()
         case 5, 1:
+            // first_mb_in_slice == 0  <=>  the first RBSP bit (MSB of byte 1) is 1 (ue(v) of 0 is "1").
+            // A new picture starts there; the slices that follow belong to it.
+            let startsPicture = nal.count > 1 && (nal[1] & 0x80) != 0
+            if startsPicture { flushPicture() }
             if format == nil { makeFormat() }
             guard format != nil else { return }
-            if type == 5 { sawKey = true }
-            guard sawKey else { return }          // wait for first IDR
-            enqueue(nal, key: type == 5)
+            if type == 5 && startsPicture { sawKey = true }
+            guard sawKey else { droppedBeforeKey += 1; return }   // wait for the first IDR
+            pending.append(nal)
+            if type == 5 { pendingKey = true }
         default:
             break
         }
+    }
+
+    /// Hands the assembled picture (all its slices) to the decoder as one sample.
+    private func flushPicture() {
+        guard !pending.isEmpty else { return }
+        let slices = pending
+        let key = pendingKey
+        pending.removeAll(keepingCapacity: true)
+        pendingKey = false
+        if slices.count > 1 { multiSlicePictures += 1 }
+        enqueue(slices, key: key)
     }
 
     private func makeFormat() {
@@ -104,13 +144,17 @@ final class H264Pipeline {
         DispatchQueue.main.async { self.onSize?(Int(dim.width), Int(dim.height)) }
     }
 
-    private func enqueue(_ nal: [UInt8], key: Bool) {
+    private func enqueue(_ slices: [[UInt8]], key: Bool) {
         guard let format = format else { return }
-        // Annex-B -> AVCC: 4-byte big-endian length prefix.
-        var avcc = [UInt8](repeating: 0, count: 4 + nal.count)
-        let n = UInt32(nal.count).bigEndian
-        withUnsafeBytes(of: n) { avcc.replaceSubrange(0..<4, with: $0) }
-        avcc.replaceSubrange(4..., with: nal)
+        // Annex-B -> AVCC: every slice gets a 4-byte big-endian length prefix, all slices share one sample.
+        var avcc = [UInt8]()
+        avcc.reserveCapacity(slices.reduce(0) { $0 + $1.count + 4 })
+        for nal in slices {
+            let n = UInt32(nal.count).bigEndian
+            withUnsafeBytes(of: n) { avcc.append(contentsOf: $0) }
+            avcc.append(contentsOf: nal)
+        }
+        pictures += 1
 
         var block: CMBlockBuffer?
         guard CMBlockBufferCreateWithMemoryBlock(
@@ -148,7 +192,14 @@ final class H264Pipeline {
         }
         DispatchQueue.main.async { [weak self] in
             guard let layer = self?.layer else { return }
-            if layer.status == .failed { layer.flush(); self?.sawKey = false }
+            if layer.status == .failed {
+                layer.flush()
+                self?.queue.async {
+                    self?.layerFailures += 1
+                    self?.sawKey = false; self?.pending.removeAll(); self?.pendingKey = false
+                }
+                return          // resume at the next IDR
+            }
             layer.enqueue(sb)
         }
     }

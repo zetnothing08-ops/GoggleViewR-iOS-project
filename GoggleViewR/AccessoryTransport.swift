@@ -23,11 +23,15 @@ final class AccessoryTransport: NSObject, StreamDelegate {
         "com.dji.fly", "com.dji.video",
     ]
 
-    /// Bytes from the channel chosen as video source (video, DUML may be mixed in).
+    /// Clean H.264 Annex-B bytes from the channel chosen as video source (DUML and wrapper headers removed).
     var onData: ((Data) -> Void)?
-    /// Bytes from every other channel (DUML only).
+    /// Complete DUML frames (telemetry, camera, GPS) from every channel.
     var onAux: ((Data) -> Void)?
     var onStatus: ((String) -> Void)?
+    /// Called when the accessory link is torn down, so the decoder can drop its state and wait for a new IDR.
+    var onReset: (() -> Void)?
+    /// Called every 5 s while connected; the app uses it to log decoder statistics next to the link ones.
+    var onDiag: (() -> Void)?
 
     /// Bytes forwarded to `onData` (i.e. video-source bytes only).
     private(set) var totalBytes = 0
@@ -40,6 +44,7 @@ final class AccessoryTransport: NSObject, StreamDelegate {
         var rx = 0
         var tail = [UInt8]()
         var pending = Data()
+        let demux = StreamDemux()
         init(proto: String, session: EASession, input: InputStream, output: OutputStream) {
             self.proto = proto; self.session = session
             self.input = input; self.output = output
@@ -150,6 +155,11 @@ final class AccessoryTransport: NSObject, StreamDelegate {
                 continue
             }
             let ch = Channel(proto: proto, session: s, input: input, output: output)
+            ch.demux.onDuml = { [weak self] d in self?.onAux?(d) }
+            ch.demux.onVideo = { [weak self, weak ch] v in
+                guard let self = self, let ch = ch else { return }
+                self.handleVideo([UInt8](v), from: ch)
+            }
             channels.append(ch)
             byStream[ObjectIdentifier(input)] = ch
             byStream[ObjectIdentifier(output)] = ch
@@ -229,6 +239,8 @@ final class AccessoryTransport: NSObject, StreamDelegate {
             let rx = channels.map { "\($0.shortName)=\($0.rx)" }.joined(separator: " ")
             let src = videoChannel.map { "video=\($0.shortName)" } ?? "video=?"
             onStatus?("USB rx[\(rx)] \(src) trigger sent=\(trigger.sent) failed=\(trigger.failed)")
+            for ch in channels { GvLog.log("usb: \(ch.shortName) \(ch.demux.summary)") }
+            onDiag?()
         }
     }
 
@@ -259,6 +271,7 @@ final class AccessoryTransport: NSObject, StreamDelegate {
         if n > 0 { ch.pending.removeFirst(n) }
     }
 
+    /// Raw bytes from one channel: log, then split into DUML frames and video.
     private func handle(_ chunk: [UInt8], from ch: Channel) {
         let first = ch.rx == 0
         ch.rx += chunk.count
@@ -266,7 +279,11 @@ final class AccessoryTransport: NSObject, StreamDelegate {
             let hex = chunk.prefix(24).map { String(format: "%02x", $0) }.joined()
             GvLog.log("usb: first bytes on \(ch.proto): \(hex) (\(chunk.count) B)")
         }
+        ch.demux.feed(Data(chunk))
+    }
 
+    /// Video bytes of one channel (already free of DUML frames / wrapper headers).
+    private func handleVideo(_ chunk: [UInt8], from ch: Channel) {
         if videoChannel == nil {
             let hay = ch.tail + chunk
             if Self.looksLikeH264(hay) {
@@ -276,14 +293,9 @@ final class AccessoryTransport: NSObject, StreamDelegate {
                 return
             }
             ch.tail = Array(hay.suffix(120))
-            onAux?(Data(chunk))
             return
         }
-        if videoChannel === ch {
-            forwardVideo(Data(chunk))
-        } else {
-            onAux?(Data(chunk))
-        }
+        if videoChannel === ch { forwardVideo(Data(chunk)) }
     }
 
     private func forwardVideo(_ data: Data) {
@@ -329,8 +341,10 @@ final class AccessoryTransport: NSObject, StreamDelegate {
         case .hasSpaceAvailable:
             flush(ch)
         case .endEncountered, .errorOccurred:
-            GvLog.log("usb: \(ch.proto) stream ended (event \(event.rawValue)) \(aStream.streamError?.localizedDescription ?? "")")
+            GvLog.log("usb: \(ch.proto) stream ended (event \(event.rawValue)) \(aStream.streamError?.localizedDescription ?? "") after \(Int(Date().timeIntervalSince(openedAt))) s, rx=\(ch.rx) B; accessories now: \(EAAccessoryManager.shared().connectedAccessories.count)")
+            for c in channels { GvLog.log("usb: \(c.shortName) final \(c.demux.summary)") }
             closeAll()
+            onReset?()
             onStatus?("Accessory stream ended. Reconnecting...")
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.connect() }
         default:

@@ -1,8 +1,8 @@
-# APK -> iOS feature port (v0.1.12)
+# APK -> iOS feature port (v0.1.14)
 
 | Feature (APK) | iOS implementation | Status |
 |---|---|---|
-| USB goggles video | `AccessoryTransport` (all MFi protocols, video-channel detection, retry) + `LiveviewTrigger` (APK `j` thread: wake-up packets) -> `H264Pipeline`. See `docs/USB-link.md` | v0.1.13 - fix for "no USB video", untested on hardware |
+| USB goggles video | `AccessoryTransport` (all MFi protocols, video-channel detection, retry) + `LiveviewTrigger` (APK `j` thread: wake-up packets) -> `H264Pipeline`. See `docs/USB-link.md` | v0.1.13: link comes up. v0.1.14: `StreamDemux` + access-unit assembly for the garbled/green picture - untested on hardware |
 | Camera / GPS text, DUML parse | DumlProbe (unchanged) | worked before |
 | **RTMP Scanner switch, rescan, port, locked IP** | `RtmpClient.swift` (subnet scan, RTMP publish to `rtmp://host:port/view`, onGvCam/onGvGps) | new, untested on hardware |
 | **Bitrate (kbps) + auto-lower on queue overflow** | `Transcoder.swift` (VideoToolbox decode -> re-encode) | new, untested |

@@ -65,13 +65,18 @@ final class ViewModel: ObservableObject {
         transport.onData = { [weak self] data in
             guard let self = self else { return }
             self.lastUsb = Date()
-            self.pipeline.feed(data)
-            DumlProbe.scan(data, into: &self.duml)
+            self.pipeline.feed(data)      // clean H.264 only: StreamDemux already removed DUML / wrapper bytes
         }
-        // DUML frames that arrive on a channel other than the video one (separate common/control sessions).
+        // Complete DUML frames (any channel, wrapped or bare) for camera / GPS parsing.
         transport.onAux = { [weak self] data in
             guard let self = self else { return }
             DumlProbe.scan(data, into: &self.duml)
+        }
+        // Link dropped: forget SPS/PPS and partial pictures so the next connection starts on a clean IDR.
+        transport.onReset = { [weak self] in self?.pipeline.reset() }
+        transport.onDiag = { [weak self] in
+            guard let self = self else { return }
+            GvLog.log("video: " + self.pipeline.summary + " duml crc8=\(self.duml.crc8Ok) crc16=\(self.duml.crc16Ok) cand=\(self.duml.candidates)")
         }
         pipeline.onSize = { [weak self] w, h in self?.size = "\(w)x\(h)" }
         // Goggles 3 Wi-Fi link (WifiRx). USB wins when both are present so the streams never interleave.
