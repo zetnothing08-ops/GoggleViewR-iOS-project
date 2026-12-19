@@ -7,6 +7,8 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      - name: Protocol self-test (StreamDemux / H.264 access-unit model)
+        run: python3 tools/test_demux.py
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate Xcode project
