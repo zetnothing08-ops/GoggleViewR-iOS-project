@@ -68,6 +68,11 @@ final class ViewModel: ObservableObject {
             self.pipeline.feed(data)
             DumlProbe.scan(data, into: &self.duml)
         }
+        // DUML frames that arrive on a channel other than the video one (separate common/control sessions).
+        transport.onAux = { [weak self] data in
+            guard let self = self else { return }
+            DumlProbe.scan(data, into: &self.duml)
+        }
         pipeline.onSize = { [weak self] w, h in self?.size = "\(w)x\(h)" }
         // Goggles 3 Wi-Fi link (WifiRx). USB wins when both are present so the streams never interleave.
         WifiRx.shared.onFrame = { [weak self] frame in
