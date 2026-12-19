@@ -45,6 +45,9 @@ final class ViewModel: ObservableObject {
     private(set) var size = ""
     private(set) var mbps = 0.0
     private var duml = DumlStats()
+    private var wifiOn = false
+    private var wifiBytes = 0
+    private var lastUsb = Date.distantPast
 
     let transport = AccessoryTransport()
     let pipeline = H264Pipeline()
@@ -61,10 +64,21 @@ final class ViewModel: ObservableObject {
         transport.onStatus = { [weak self] s in self?.status = s; GvLog.log("usb: " + s) }
         transport.onData = { [weak self] data in
             guard let self = self else { return }
+            self.lastUsb = Date()
             self.pipeline.feed(data)
             DumlProbe.scan(data, into: &self.duml)
         }
         pipeline.onSize = { [weak self] w, h in self?.size = "\(w)x\(h)" }
+        // Goggles 3 Wi-Fi link (WifiRx). USB wins when both are present so the streams never interleave.
+        WifiRx.shared.onFrame = { [weak self] frame in
+            guard let self = self, Date().timeIntervalSince(self.lastUsb) > 2 else { return }
+            self.wifiBytes += frame.count
+            self.pipeline.feed(frame)
+        }
+        WifiRx.shared.onStatus = { [weak self] ok in
+            DispatchQueue.main.async { self?.wifiOn = ok }
+            GvLog.log("wifi: link \(ok ? "receiving video" : "lost")")
+        }
         pipeline.onNal = { type, nal in
             RtmpClient.shared.feed(type: type, nal: nal)
             WebRtcBroadcaster.shared.feed(type: type, nal: nal)
@@ -78,6 +92,7 @@ final class ViewModel: ObservableObject {
 
     func start() {
         transport.start()
+        WifiRx.shared.start()
         RtmpClient.shared.restore()
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
@@ -162,7 +177,7 @@ final class ViewModel: ObservableObject {
     private func tick() {
         let now = Date()
         let dt = now.timeIntervalSince(lastTick)
-        let total = transport.totalBytes
+        let total = transport.totalBytes + wifiBytes
         let delta = total - lastBytes
         lastBytes = total; lastTick = now
         mbps = dt > 0 ? Double(delta) * 8 / dt / 1_000_000 : 0
@@ -174,7 +189,7 @@ final class ViewModel: ObservableObject {
         cache.cam = cam; cache.gps = pos
 
         let state: [String: Any] = [
-            "source": receiving ? "Source: DJI Goggles (USB)" : "Source: None",
+            "source": receiving ? (Date().timeIntervalSince(lastUsb) <= 2 ? "Source: DJI Goggles (USB)" : (wifiOn ? "Source: DJI Goggles 3 (Wi-Fi)" : "Source: DJI Goggles (USB)")) : "Source: None",
             "video": videoText(),
             "cam": cam,
             "land": landscape,
