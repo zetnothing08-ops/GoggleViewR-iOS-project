@@ -46,12 +46,25 @@ final class GHandler: NSObject, WKScriptMessageHandler {
 
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
         guard let d = m.body as? [String: Any], let n = d["n"] as? String, let vm = vm else { return }
+        let rtmp = RtmpClient.shared
         switch n {
-        case "full":     vm.full = ((d["a"] as? Int) ?? 0) == 1
-        case "hideHead": vm.headHidden = true
-        case "setPort":  if let p = d["a"] as? Int { UserDefaults.standard.set(p, forKey: "rport") }
+        case "full":         vm.full = ((d["a"] as? Int) ?? 0) == 1
+        case "hideHead":     vm.headHidden = true
+        case "toggle":       rtmp.toggle()
+        case "rescan":       rtmp.rescan()
+        case "setPort":      if let p = d["a"] as? Int { rtmp.port = p }
+        case "setPortBtn":   vm.portBtn = true
+        case "setBitrate":   if let k = d["a"] as? Int { rtmp.setBitrate(k) }
+        case "mapToggle":    vm.toggleMapSplit()
+        case "mapOpen":      vm.openMapFs()
+        case "qr":           if let s = d["a"] as? String { vm.sheet = .qr(s) }
+        case "donate":       vm.sheet = .donate
+        case "checkUpd":     vm.checkUpdate()
+        case "saveLog":      vm.saveLog()
         case "logActivated": UserDefaults.standard.set(true, forKey: "log")
-        default: break   // RTMP / WebRTC / map actions are not ported yet
+        case "setWmode", "wtoggle", "wsetbr":
+            GvLog.log("WebRTC mode is not available on iOS (\(n) ignored)")
+        default: break
         }
     }
 }

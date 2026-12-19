@@ -44,6 +44,13 @@ targets:
           - com.dji.common
           - com.dji.fly
           - com.dji.video
+        # --- Android ACCESS_FINE/COARSE_LOCATION -> CoreLocation (phone position on the map)
+        NSLocationWhenInUseUsageDescription: GoggleViewR shows your position on the flight map.
+        # --- Android INTERNET / ACCESS_WIFI_STATE (RTMP server scan on the LAN) -> Local Network prompt
+        NSLocalNetworkUsageDescription: GoggleViewR scans your local network for an RTMP server and streams the goggles video to it.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        LSSupportsOpeningDocumentsInPlace: true
         UIBackgroundModes:
           - external-accessory
         UISupportedInterfaceOrientations:

@@ -1,0 +1,63 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  html,body{margin:0;background:#000;color:#fff;font-family:sans-serif;-webkit-user-select:none;user-select:none}
+  body{padding:16px}
+  .row{display:flex;align-items:center;justify-content:space-between;text-align:left}
+  .lbl{font-size:16px}
+  .sub{font-size:12px;color:#aaa;margin-top:2px}
+  .sw{width:52px;height:30px;border-radius:15px;background:#444;position:relative;flex:none;transition:background .2s}
+  .sw::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:left .2s}
+  .sw.on{background:#ffa400}.sw.on::after{left:25px}
+  .grp{margin-top:18px;text-align:left}
+  .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+  .chip{border:1px solid #555;border-radius:8px;padding:8px 12px;font-size:14px;color:#ddd;background:#1a1a1a}
+  .chip.sel{border-color:#ffa400;color:#ffa400;font-weight:bold}
+  #apply{margin-top:20px;background:#ffa400;border-radius:8px;padding:11px;text-align:center;color:#000;font-weight:bold;font-size:15px}
+  #reset{margin-top:12px;border:1px solid #ffa400;border-radius:8px;padding:10px;text-align:center;color:#ffa400;font-weight:bold;font-size:14px}
+  #msg{font-size:12px;color:#aaa;margin-top:10px;text-align:left}
+</style></head><body>
+<div class="row"><div><div class="lbl">Wi-Fi performance mode</div><div class="sub" id="bst">On</div></div><div class="sw" id="sw"></div></div>
+<div class="grp"><div class="lbl">Receive buffer</div><div class="sub">Bigger absorbs bursts of packets</div><div class="chips" id="g0"></div></div>
+<div class="grp"><div class="lbl">Loss wait</div><div class="sub">Shorter = less delay, longer = smoother</div><div class="chips" id="g1"></div></div>
+<div class="grp"><div class="lbl">Resend speed</div><div class="sub">How often lost packets are requested again</div><div class="chips" id="g2"></div></div>
+<div class="grp"><div class="lbl">Frame wait</div><div class="sub">How long to wait for resends before giving up on a frame. Longer = fewer glitches, slightly more delay</div><div class="chips" id="g4"></div></div>
+<div class="grp"><div class="lbl">Live link stats</div><div class="sub" id="stat">...</div></div>
+<div id="apply">Apply</div>
+<div id="reset">Reset to default</div>
+<div id="msg">Apply closes the app and reopens it so every setting takes effect</div>
+<script>
+(function(){
+  var OPT=[
+    [[2,'2 MB'],[4,'4 MB'],[8,'8 MB'],[16,'16 MB']],
+    [[100,'100 ms'],[150,'150 ms'],[250,'250 ms'],[400,'400 ms'],[600,'600 ms']],
+    [[10,'Fast'],[21,'Normal'],[40,'Gentle']],
+    [],
+    [[35,'35 ms'],[50,'50 ms'],[60,'60 ms'],[80,'80 ms'],[100,'100 ms']]
+  ];
+  function get(i){ try{ return G.get(i); }catch(e){ return -1; } }
+  function set(i,v){ try{ G.set(i,v); }catch(e){} }
+  function build(i){
+    var box=document.getElementById('g'+i); box.innerHTML='';
+    var cur=get(i);
+    OPT[i].forEach(function(o){
+      var d=document.createElement('div'); d.className='chip'+(o[0]===cur?' sel':''); d.textContent=o[1];
+      d.addEventListener('click',function(){ set(i,o[0]); render(); });
+      box.appendChild(d);
+    });
+  }
+  function render(){
+    [0,1,2,4].forEach(build);
+    var on=get(3)===1;
+    document.getElementById('sw').className='sw'+(on?' on':'');
+    document.getElementById('bst').textContent=on?'On':'Off';
+  }
+  document.getElementById('sw').addEventListener('click',function(){ set(3,get(3)===1?0:1); render(); });
+  document.getElementById('apply').addEventListener('click',function(){ document.getElementById('msg').textContent='Restarting...'; try{ G.apply(); }catch(e){} });
+  document.getElementById('reset').addEventListener('click',function(){ try{ G.reset(); }catch(e){} render(); });
+  function poll(){ try{ document.getElementById('stat').textContent=G.stat(); }catch(e){} }
+  poll(); setInterval(poll,1000);
+  render();
+})();
+</script>
+</body></html>

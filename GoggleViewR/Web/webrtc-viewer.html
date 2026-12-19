@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GoggleView Live</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #eee;
+    font: 14px/1.4 system-ui, sans-serif; }
+  #wrap { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    overflow: hidden; }
+  video { display: block; flex: none; width: 100%; height: 100%; max-width: 100%; max-height: 100%;
+    object-fit: contain; background: #000; }
+  /* once the stream's real shape is known (4:3 or 16:9) the box is sized to it and always fits the window */
+  #wrap[data-ar] video { width: min(100vw, calc(100vh * var(--ar)));
+    height: min(100vh, calc(100vw / var(--ar))); }
+  @supports (height: 100dvh) {
+    #wrap[data-ar] video { width: min(100vw, calc(100dvh * var(--ar)));
+      height: min(100dvh, calc(100vw / var(--ar))); }
+  }
+  #arbadge { position: absolute; left: 10px; top: 10px; padding: 3px 8px; border-radius: 6px;
+    background: rgba(0,0,0,.55); color: #ffa500; font: 12px/1.4 monospace; pointer-events: none;
+    opacity: 0; transition: opacity .3s; z-index: 4; }
+  #wrap:not(.idle) #arbadge.on { opacity: .9; }
+  #status { position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+    background: rgba(0,0,0,.6); padding: 6px 14px; border-radius: 999px;
+    transition: opacity .3s; pointer-events: none; }
+  #status.hidden { opacity: 0; }
+  #fs { position: absolute; top: 10px; right: 10px; width: 40px; height: 40px; border: 0;
+    border-radius: 8px; background: #ff8c00; color: #000; font-size: 22px; line-height: 40px;
+    cursor: pointer; opacity: .9; transition: opacity .3s; z-index: 5; padding: 0; box-shadow: 0 1px 6px rgba(0,0,0,.5); }
+  #fs:hover { opacity: 1; }
+  #wrap.idle #fs { opacity: 0; }
+  /* 4:3 > 16:9 crop button: same look as #fs, sits to its left; gray when the video is not 4:3 */
+  #ar { position: absolute; top: 10px; right: 60px; height: 40px; min-width: 40px; padding: 0 10px; border: 0;
+    border-radius: 8px; background: #ff8c00; color: #000; font-size: 14px; font-weight: 600; line-height: 40px;
+    white-space: nowrap; cursor: pointer; opacity: .9; transition: opacity .3s, background .2s; z-index: 5;
+    box-shadow: 0 1px 6px rgba(0,0,0,.5); }
+  #ar:hover:not(:disabled) { opacity: 1; }
+  #ar:disabled { background: #6b6b6b; color: #2a2a2a; cursor: default; opacity: .7; }
+  #ar.on { box-shadow: inset 0 0 0 2px #000, 0 1px 6px rgba(0,0,0,.5); }
+  #wrap.idle #ar { opacity: 0; }
+  #wrap[data-crop] video { object-fit: cover; }
+  #wrap.idle { cursor: none; }
+  #tap { position: absolute; inset: 0; display: none; place-items: center;
+    background: rgba(0,0,0,.7); cursor: pointer; font-size: 18px; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <video id="video" autoplay playsinline muted></video>
+  <div id="status">connecting…</div>
+  <div id="arbadge"></div>
+  <button id="ar" type="button" title="Crop 4:3 video to 16:9" aria-label="Crop 4:3 video to 16:9" disabled>4:3 &gt; 16:9</button>
+  <button id="fs" type="button" title="Fullscreen (F / double-click)" aria-label="Fullscreen">&#x26F6;</button>
+  <div id="tap">▶ tap to play</div>
+</div>
+<script>
+(() => {
+  const video = document.getElementById('video');
+  const status = document.getElementById('status');
+  const tap = document.getElementById('tap');
+  const setStatus = (t, hideAfter) => {
+    status.textContent = t;
+    status.classList.remove('hidden');
+    if (hideAfter) setTimeout(() => status.classList.add('hidden'), hideAfter);
+  };
+
+  let pc = null, ws = null, retryTimer = null;
+
+  // Aspect detection: read the real decoded picture size and classify it (4:3 visor mode vs 16:9).
+  const wrapEl = document.getElementById('wrap');
+  const arBadge = document.getElementById('arbadge');
+  const arBtn = document.getElementById('ar');
+  let lastAr = '';
+  let cropOn = false; // user's 4:3 > 16:9 crop choice; only takes effect while the video is 4:3
+  function classify(w, h) {
+    const r = w / h;
+    if (Math.abs(r - 4 / 3) < 0.06) return '4:3';
+    if (Math.abs(r - 16 / 9) < 0.08) return '16:9';
+    if (Math.abs(r - 16 / 10) < 0.05) return '16:10';
+    return r.toFixed(2) + ':1';
+  }
+  function applyAspect() {
+    const w = video.videoWidth, h = video.videoHeight;
+    if (!w || !h) return;
+    const key = w + 'x' + h;
+    if (key === lastAr) return;
+    lastAr = key;
+    const cls = classify(w, h);
+    const crop = cropOn && cls === '4:3';
+    wrapEl.style.setProperty('--ar', (crop ? 16 / 9 : w / h).toFixed(5));
+    wrapEl.setAttribute('data-ar', crop ? '16:9' : cls);
+    if (crop) wrapEl.setAttribute('data-crop', '1'); else wrapEl.removeAttribute('data-crop');
+    arBadge.textContent = cls + '  ' + w + 'x' + h + (crop ? '  > 16:9 crop' : '');
+    arBadge.classList.add('on');
+    arBtn.disabled = cls !== '4:3';
+    arBtn.classList.toggle('on', crop);
+  }
+  arBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (arBtn.disabled) return;
+    cropOn = !cropOn;
+    lastAr = '';
+    applyAspect();
+  });
+  ['loadedmetadata', 'loadeddata', 'resize', 'playing'].forEach(ev => video.addEventListener(ev, applyAspect));
+  setInterval(applyAspect, 1000); // safety net: some browsers skip 'resize' on mid-stream size changes
+
+  function connect() {
+    setStatus('connecting…');
+    ws = new WebSocket(`ws://${location.host}/ws`);
+    pc = new RTCPeerConnection({ iceServers: [] }); // LAN only — host candidates
+
+    pc.ontrack = (e) => {
+      // small jitter buffer (80 ms): keeps latency low but avoids freezes on WiFi jitter
+      try { e.receiver.jitterBufferTarget = 80; } catch (_) {}
+      try { e.receiver.playoutDelayHint = 0.08; } catch (_) {}
+      video.srcObject = e.streams[0];
+      video.play().catch(() => { tap.style.display = 'grid'; });
+      setStatus('live', 1500);
+    };
+    pc.onicecandidate = (e) => {
+      if (e.candidate && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({
+          type: 'ice',
+          candidate: e.candidate.candidate,
+          sdpMid: e.candidate.sdpMid,
+          sdpMLineIndex: e.candidate.sdpMLineIndex
+        }));
+      }
+    };
+    pc.oniceconnectionstatechange = () => {
+      if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'disconnected') {
+        scheduleRetry('signal lost — retrying…');
+      }
+    };
+
+    ws.onmessage = async (m) => {
+      const msg = JSON.parse(m.data);
+      if (msg.type === 'offer') {
+        await pc.setRemoteDescription({ type: 'offer', sdp: msg.sdp });
+        // prefer H.264 (phone hardware encoder) over software VP8/VP9 for smoother video
+        try {
+          const caps = RTCRtpReceiver.getCapabilities('video').codecs;
+          const h264 = caps.filter(c => c.mimeType === 'video/H264');
+          const rest = caps.filter(c => c.mimeType !== 'video/H264');
+          pc.getTransceivers().forEach(tr => {
+            if (tr.receiver.track && tr.receiver.track.kind === 'video' && h264.length)
+              tr.setCodecPreferences(h264.concat(rest));
+          });
+        } catch (err) { console.warn('codec pref', err); }
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        ws.send(JSON.stringify({ type: 'answer', sdp: answer.sdp }));
+      } else if (msg.type === 'ice') {
+        try {
+          await pc.addIceCandidate({
+            candidate: msg.candidate, sdpMid: msg.sdpMid, sdpMLineIndex: msg.sdpMLineIndex
+          });
+        } catch (e) { console.warn('ice', e); }
+      } else if (msg.type === 'full') {
+        setStatus('session full — too many viewers');
+        ws.onclose = null; // don't auto-retry a rejected session
+      }
+    };
+    ws.onclose = () => scheduleRetry('disconnected — retrying…');
+    ws.onerror = () => { try { ws.close(); } catch {} };
+  }
+
+  function scheduleRetry(msg) {
+    if (retryTimer) return;
+    setStatus(msg);
+    try { pc && pc.close(); } catch {}
+    try { ws && (ws.onclose = null, ws.close()); } catch {}
+    retryTimer = setTimeout(() => { retryTimer = null; connect(); }, 2000);
+  }
+
+  // freeze watchdog: if no new video frame is decoded for ~4 s, reconnect
+  let lastFrames = -1, stillTicks = 0;
+  setInterval(() => {
+    if (!pc || pc.connectionState !== 'connected') { stillTicks = 0; lastFrames = -1; return; }
+    pc.getStats().then(rep => {
+      rep.forEach(r => {
+        if (r.type === 'inbound-rtp' && (r.kind === 'video' || r.mediaType === 'video')) {
+          if (r.framesDecoded === lastFrames) {
+            if (++stillTicks >= 4) { stillTicks = 0; lastFrames = -1; scheduleRetry('stream stalled — reconnecting…'); }
+          } else { stillTicks = 0; lastFrames = r.framesDecoded; }
+        }
+      });
+    }).catch(() => {});
+  }, 1000);
+
+  tap.addEventListener('click', () => {
+    tap.style.display = 'none';
+    video.play().catch(() => {});
+  });
+
+  // Fullscreen button, double-click and "F" key; button hides when idle
+  (() => {
+    const wrap = document.getElementById('wrap'), fs = document.getElementById('fs');
+    const isFs = () => document.fullscreenElement || document.webkitFullscreenElement;
+    const toggle = () => {
+      const el = document.documentElement;
+      try {
+        if (isFs()) { (document.exitFullscreen || document.webkitExitFullscreen).call(document); }
+        else if (el.requestFullscreen) el.requestFullscreen({ navigationUI: 'hide' });
+        else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+        else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();
+      } catch (_) {}
+    };
+    fs.addEventListener('click', (e) => { e.stopPropagation(); toggle(); });
+    video.addEventListener('dblclick', toggle);
+    document.addEventListener('keydown', (e) => { if (e.key === 'f' || e.key === 'F') toggle(); });
+    let idleT = null;
+    const wake = () => { wrap.classList.remove('idle'); clearTimeout(idleT);
+      idleT = setTimeout(() => wrap.classList.add('idle'), 3000); };
+    ['mousemove', 'touchstart', 'click'].forEach(ev => document.addEventListener(ev, wake, { passive: true }));
+    wake();
+  })();
+
+  // Diagnostics overlay: open the viewer with "#stats" appended to the address
+  if (location.hash.indexOf('stats') >= 0) {
+    const box = document.createElement('div');
+    box.style.cssText = 'position:fixed;left:8px;bottom:8px;padding:6px 8px;background:rgba(0,0,0,.65);' +
+      'color:#ffa500;font:12px/1.4 monospace;white-space:pre;z-index:9;pointer-events:none';
+    document.body.appendChild(box);
+    let prev = null;
+    setInterval(async () => {
+      if (!pc) return;
+      try {
+        const rep = await pc.getStats();
+        let inb = null; const codecs = {};
+        rep.forEach(r => { if (r.type === 'codec') codecs[r.id] = r;
+          if (r.type === 'inbound-rtp' && r.kind === 'video') inb = r; });
+        if (!inb) return;
+        const dt = prev ? (inb.timestamp - prev.timestamp) / 1000 : 0;
+        const mbps = prev && dt ? ((inb.bytesReceived - prev.bytesReceived) * 8 / dt / 1e6).toFixed(1) : '-';
+        const lostD = prev ? inb.packetsLost - prev.packetsLost : 0;
+        const jb = inb.jitterBufferEmittedCount ? (inb.jitterBufferDelay / inb.jitterBufferEmittedCount * 1000).toFixed(0) : '-';
+        const c = codecs[inb.codecId];
+        box.textContent =
+          (c ? c.mimeType.replace('video/', '') : '?') + '  ' + inb.frameWidth + 'x' + inb.frameHeight + ' (' + (inb.frameWidth ? classify(inb.frameWidth, inb.frameHeight) : '?') + ')' +
+          '  ' + (inb.framesPerSecond || 0) + ' fps  ' + mbps + ' Mbps\n' +
+          'lost +' + lostD + ' (total ' + inb.packetsLost + ')  nack ' + inb.nackCount + '  pli ' + inb.pliCount + '\n' +
+          'jitter ' + ((inb.jitter || 0) * 1000).toFixed(0) + ' ms  jitterBuf ' + jb + ' ms\n' +
+          'dropped ' + (inb.framesDropped || 0) + '  freezes ' + (inb.freezeCount || 0) +
+          '  decoder ' + (inb.decoderImplementation || '?');
+        prev = inb;
+      } catch (_) {}
+    }, 1000);
+  }
+
+  connect();
+})();
+</script>
+</body>
+</html>

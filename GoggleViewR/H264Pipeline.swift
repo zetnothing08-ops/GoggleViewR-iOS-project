@@ -8,6 +8,8 @@ final class H264Pipeline {
 
     weak var layer: AVSampleBufferDisplayLayer?
     var onSize: ((Int, Int) -> Void)?
+    /// Every NAL (SPS/PPS/slices) before the first-IDR gate. Used by the RTMP publisher.
+    var onNal: ((Int, [UInt8]) -> Void)?
     private let queue = DispatchQueue(label: "gvr.h264")
 
     private var carry = [UInt8]()
@@ -66,6 +68,7 @@ final class H264Pipeline {
         guard let first = nal.first else { return }
         let type = Int(first & 0x1F)
         nalCounts[type, default: 0] += 1
+        onNal?(type, nal)
         switch type {
         case 7:
             if sps != nal { sps = nal; format = nil }
