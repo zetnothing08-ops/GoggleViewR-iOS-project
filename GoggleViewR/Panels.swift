@@ -62,8 +62,9 @@ final class GHandler: NSObject, WKScriptMessageHandler {
         case "checkUpd":     vm.checkUpdate()
         case "saveLog":      vm.saveLog()
         case "logActivated": UserDefaults.standard.set(true, forKey: "log")
-        case "setWmode", "wtoggle", "wsetbr":
-            GvLog.log("WebRTC mode is not available on iOS (\(n) ignored)")
+        case "setWmode":     vm.setWmode((d["a"] as? Bool) ?? (((d["a"] as? Int) ?? 0) == 1))
+        case "wtoggle":      WebRtcBroadcaster.shared.toggle()
+        case "wsetbr":       if let k = d["a"] as? Int { WebRtcBroadcaster.shared.setBitrate(k) }
         default: break
         }
     }

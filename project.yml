@@ -3,6 +3,10 @@ options:
   bundleIdPrefix: mod.goggleviewr
   deploymentTarget:
     iOS: "15.0"
+packages:
+  WebRTC:
+    url: https://github.com/stasel/WebRTC
+    from: "154.0.0"
 settings:
   base:
     SWIFT_VERSION: "5.0"
@@ -18,6 +22,8 @@ targets:
         excludes: ["Web/**"]
       - path: GoggleViewR/Web
         type: folder
+    dependencies:
+      - package: WebRTC
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: mod.goggleviewr.ios

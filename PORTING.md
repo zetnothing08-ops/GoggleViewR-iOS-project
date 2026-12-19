@@ -9,4 +9,5 @@
 | **Map switch / Open / drone + phone position** | `MapPanel.swift` + `PhoneLocation.swift` (GVMap bridge for gvmap.html) | new, untested |
 | QR popup, Donate (QRIS), Check for updates, Save log | `GoggleViewRApp.swift` | new |
 | Permissions | `project.yml` -> Info.plist (location, local network, ATS local) | done |
-| WebRTC mode, Wi-Fi goggles receiver, clip recording/replay, rbl download | not ported | missing |
+| **WebRTC mode** (5-tap switch, address + QR, bitrate) | `WebRtcBroadcaster.swift`: HTTP+WebSocket server on :8080 serving `webrtc-viewer.html`, offer/answer/ice signaling like the APK, video via [stasel/WebRTC](https://github.com/stasel/WebRTC) SPM package | new, untested |
+| Wi-Fi goggles receiver, clip recording/replay, rbl download | not ported | missing |

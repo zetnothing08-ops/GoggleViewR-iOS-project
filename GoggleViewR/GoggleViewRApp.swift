@@ -36,6 +36,7 @@ final class ViewModel: ObservableObject {
     @Published var mapSplit = false
     @Published var mapFs = false
     @Published var portBtn = false
+    @Published var wmode = UserDefaults.standard.bool(forKey: "wmode")
     @Published var sheet: ActiveSheet?
     @Published var alertInfo: AlertInfo?
 
@@ -64,7 +65,10 @@ final class ViewModel: ObservableObject {
             DumlProbe.scan(data, into: &self.duml)
         }
         pipeline.onSize = { [weak self] w, h in self?.size = "\(w)x\(h)" }
-        pipeline.onNal = { type, nal in RtmpClient.shared.feed(type: type, nal: nal) }
+        pipeline.onNal = { type, nal in
+            RtmpClient.shared.feed(type: type, nal: nal)
+            WebRtcBroadcaster.shared.feed(type: type, nal: nal)
+        }
         let c = cache
         RtmpClient.shared.camProvider = { c.cam }
         RtmpClient.shared.gpsProvider = { c.gps }
@@ -87,6 +91,11 @@ final class ViewModel: ObservableObject {
         mapSplit.toggle()
         if !mapSplit { mapFs = false }
         mapWeb?.evaluateJavaScript("window.__gvSet&&window.__gvSet({split:\(mapSplit)});window.gvSplit&&window.gvSplit(\(mapSplit))")
+    }
+
+    func setWmode(_ on: Bool) {
+        wmode = on
+        UserDefaults.standard.set(on, forKey: "wmode")
     }
 
     func openMapFs() {
@@ -175,6 +184,10 @@ final class ViewModel: ObservableObject {
             "portBtn": portBtn,
             "mapSplit": mapSplit,
             "mapSlot": 0,
+            "wmode": wmode,
+            "wstate": WebRtcBroadcaster.shared.wstate,
+            "wstat": WebRtcBroadcaster.shared.wstat,
+            "wbr": WebRtcBroadcaster.shared.wbr,
         ]
         panels.removeAll { $0.v == nil }
         if let json = jsonString(state) {
